@@ -149,17 +149,17 @@ arriving under an unlisted name gets `421 Misdirected Request`.
 | `get_stock_quote` | Current price, change, day and 52-week range, volume, market cap, P/E, EPS, dividend yield | `ticker` |
 | `get_historical_prices` | OHLCV history with summary stats and total return | `ticker`, `period`, `interval` |
 | `get_company_info` | Business summary, key executives, valuation and financial highlights | `ticker` |
-| `get_financial_statements` | Annual income statement, balance sheet, and cash flow | `ticker` |
+| `get_financial_statements` | Annual or quarterly income statement, balance sheet, and cash flow | `ticker`, `frequency` (annual or quarterly) |
 | `compare_stocks` | Key metrics for multiple tickers side by side, plus quick insights | `tickers` (2 to 10) |
 | `get_analyst_recommendations` | Price targets, consensus, recommendation trend, and recent upgrades/downgrades | `ticker` |
 | `get_market_news` | Latest news headlines with source, date, summary, and link | `ticker`, `count` |
 | `get_options_chain` | Expiration dates, or the calls/puts chain (strike, bid/ask, volume, OI, IV) | `ticker`, `expiration_date`, `option_type` |
 | `get_holders` | Institutional, mutual-fund, or major holders, or insider transactions | `ticker`, `holder_type` |
-| `get_dividends_splits` | Dividend payment history (with summary) and stock-split history | `ticker` |
+| `get_dividends_splits` | Announced actions and dividend and split history | `ticker` |
 | `get_analyst_estimates` | Forward price targets, EPS/revenue estimates by period, and growth estimates | `ticker` |
 | `search_symbols` | Find ticker symbols by company name or keyword | `query`, `count` |
 | `get_market_status` | Whether a market is open/closed, with timing and a major-index summary | `region` |
-| `get_earnings` | Next earnings date (days away, EPS and revenue estimates), ex-dividend date, beat/miss history | `ticker`, `limit` |
+| `get_earnings` | Annual and quarterly results, earnings date and estimate status (days away, EPS and revenue estimates), ex-dividend date, beat/miss history | `ticker`, `limit` |
 | `get_earnings_calendar` | Every company reporting in a date range, with timing and EPS estimate | `start_date`, `end_date`, `min_market_cap`, `limit` |
 | `screen_stocks` | Results of a Yahoo predefined screener with price, change, relative volume, P/E | `screener`, `count` |
 | `get_fund_data` | ETF or mutual fund holdings, expense ratio, sector weights, asset classes | `ticker` |

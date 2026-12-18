@@ -16,17 +16,17 @@ Registry name: `io.github.danishashko/yahoo-finance-mcp`. npm package: `yahoo-fi
 - `get_stock_quote`: current price, change, ranges, volume, market cap, P/E, dividend yield.
 - `get_historical_prices`: OHLCV history by `period` and `interval`.
 - `get_company_info`: business summary, officers, valuation and financial highlights.
-- `get_financial_statements`: annual income statement, balance sheet, cash flow.
+- `get_financial_statements`: Use `frequency` (annual or quarterly) for the income statement, balance sheet, cash flow.
 - `compare_stocks`: 2 to 10 tickers side by side.
 - `get_analyst_recommendations`: price targets, consensus, upgrades and downgrades.
 - `get_analyst_estimates`: forward EPS, revenue and growth estimates.
-- `get_earnings`: next earnings date, days until it, estimates, beat/miss history.
+- `get_earnings`: Annual and quarterly results, earnings date and estimate status, days until it, estimates, beat/miss history.
 - `get_earnings_calendar`: every company reporting in a date range, largest first.
 - `screen_stocks`: Yahoo predefined screeners (gainers, losers, most active, most shorted, undervalued, top ETFs and funds).
 - `get_sector_overview`: sector or industry with its largest, fastest-growing and best-performing companies.
 - `get_fund_data`: ETF or mutual fund holdings, expense ratio, sector weights, asset classes.
 - `get_holders`: institutional, mutual-fund or major holders, insider trades, 6-month net insider buying, insider roster.
-- `get_dividends_splits`: dividend and split history.
+- `get_dividends_splits`: Announced actions and dividend and split history.
 - `get_options_chain`: expiration dates, then calls and puts for one date.
 - `get_market_news`: latest headlines for a ticker.
 - `get_market_status`: whether a market is open, with an index summary.

@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-18
+
+### Added
+
+- `get_dividends_splits` includes announced corporate actions. Dividend dates in announcements are ex-dividend dates.
+- `get_earnings` reports annual and quarterly revenue, earnings and profit margins. It flags estimated dates when Yahoo supplies the status. A missing status stays null.
+- Requires yfinance 1.9.0 or newer.
+
+### Fixed
+
+- Empty results in JSON mode now return a JSON object with a `message` field.
+- `get_financial_statements` now accepts `frequency="quarterly"` in Markdown and JSON. The default remains annual. Previously JSON always returned annual data.
+
 ## [1.6.2] - 2026-11-07
 
 ### Fixed

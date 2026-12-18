@@ -16,7 +16,7 @@ import logging
 import math
 import re
 from enum import Enum
-from typing import Annotated, Any, Dict, List
+from typing import Annotated, Any, Dict, List, Literal
 
 import yfinance as yf
 import pandas as pd
@@ -31,7 +31,7 @@ from mcp.types import CallToolResult, TextContent
 # stderr stream of an MCP stdio server. The JSON-RPC channel is stdout only.
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
-__version__ = "1.6.2"
+__version__ = "1.7.0"
 
 # Initialize the MCP server
 mcp = MCPServer(
@@ -41,8 +41,8 @@ mcp = MCPServer(
         "Read-only Yahoo Finance market data: no account, no API key, nothing is written. "
         "Start with search_symbols when you have a company name but no ticker. "
         "Per stock: get_stock_quote (price), get_company_info (profile), get_financial_statements, "
-        "get_analyst_recommendations, get_analyst_estimates, get_earnings (next date, beat/miss history), "
-        "get_holders (institutions, insider trades, insider net buying), get_dividends_splits, "
+        "get_analyst_recommendations, get_analyst_estimates, get_earnings (date status, surprises, annual and quarterly results), "
+        "get_holders (institutions, insider trades, insider net buying), get_dividends_splits (announcements and history), "
         "get_options_chain, get_market_news. Funds: get_fund_data. "
         "Discovery: screen_stocks (movers, most active, undervalued), get_earnings_calendar (who reports when), "
         "get_sector_overview (sector and industry leaders). Market-wide: get_market_status, compare_stocks. "
@@ -388,7 +388,7 @@ def _finite(value: Any) -> Any:
     return value
 
 
-def _json(payload: Any) -> str:
+def _json(payload: Any, *, indent: int | None = 2) -> str:
     """Serialise to strictly valid JSON, with non-finite floats as null.
 
     `allow_nan=False` is the backstop: if a non-finite value ever arrives in a
@@ -396,7 +396,7 @@ def _json(payload: Any) -> str:
     and the caller gets a readable error, rather than a green node holding
     unparseable text.
     """
-    return json.dumps(_finite(payload), indent=2, default=str, allow_nan=False)
+    return json.dumps(_finite(payload), indent=indent, default=str, allow_nan=False)
 
 
 def _statement_to_dict(df: Any, max_rows: int = 30) -> Dict[str, Any]:
@@ -608,6 +608,7 @@ class CompanyInfoOut(_Out):
 
 
 class StatementsOut(_Out):
+    frequency: Literal["annual", "quarterly"] | None = None
     ticker: Str = None
     incomeStatement: dict[str, dict[str, Num]] | None = Field(
         None, description="Period end date -> line item -> value."
@@ -698,7 +699,16 @@ class HoldersOut(_Out):
     note: Str = None
 
 
+class AnnouncedAction(_Row):
+    date: Str
+    type: Str
+    amount: Num
+    ratio: str | float | None
+    description: Str
+
+
 class DividendsOut(_Out):
+    announcedActions: list[AnnouncedAction] | None = None
     ticker: Str = None
     dividends: list[dict[str, Any]] | None = Field(
         None, description="{date, amount} per payment."
@@ -737,7 +747,18 @@ class MarketStatusOut(_Out):
     summary: dict[str, Any] | None = None
 
 
+class EarningsPeriod(_Row):
+    period: str
+    fiscalQuarter: Str
+    revenue: Num
+    earnings: Num
+    profitMargin: Num
+
+
 class EarningsOut(_Out):
+    isEarningsDateEstimate: bool | None = None
+    annualEarnings: list[EarningsPeriod] | None = None
+    quarterlyEarnings: list[EarningsPeriod] | None = None
     ticker: Str = None
     nextEarningsDate: Str = None
     nextEarningsWindow: list[str] | None = None
@@ -849,10 +870,10 @@ def structured(model: type[_Out]):
             if isinstance(result, CallToolResult):
                 return result
             text = str(result)
-            return CallToolResult(
-                content=[TextContent(type="text", text=text)],
-                structured_content={"message": text},
+            fmt = inspect.signature(fn).bind(*args, **kwargs).arguments.get(
+                "response_format", ResponseFormat.MARKDOWN
             )
+            return _respond(fmt, lambda: text, lambda: _json({"message": text}))
 
         run.__signature__ = inspect.signature(fn).replace(
             return_annotation=CallToolResult
@@ -1313,10 +1334,11 @@ def get_financial_statements(
             description="Output format: 'markdown' for human-readable or 'json' for machine-readable"
         ),
     ] = ResponseFormat.MARKDOWN,
+    frequency: Literal["annual", "quarterly"] = "annual",
 ) -> str:
-    """Annual financial statements for one company: income statement, balance sheet, and cash flow statement, each with multiple years of data.
+    """Annual or quarterly financial statements for one company: income statement, balance sheet, and cash flow statement, each with multiple periods of data.
 
-    Use for revenue, earnings, assets/liabilities, cash flow, or fundamental analysis. For headline ratios only use get_company_info; for forward projections use get_analyst_estimates. Quarterly data is not returned; request JSON for the complete machine-readable export.
+    Use for revenue, earnings, assets/liabilities, cash flow, or fundamental analysis. For headline ratios only use get_company_info; for forward projections use get_analyst_estimates. Set frequency="quarterly" for quarterly data. Each statement shows up to 30 line items.
 
     Returns Markdown by default, or JSON when response_format='json'. Companies without filed statements (for example some ETFs or ADRs) return empty sections or a short message.
     """
@@ -1324,29 +1346,30 @@ def get_financial_statements(
     try:
         ticker_obj = make_ticker(ticker)
 
-        income_stmt = ticker_obj.income_stmt
-        balance_sheet = ticker_obj.balance_sheet
-        cash_flow = ticker_obj.cashflow
+        quarterly = frequency == "quarterly"
+        income_stmt = ticker_obj.quarterly_income_stmt if quarterly else ticker_obj.income_stmt
+        balance_sheet = ticker_obj.quarterly_balance_sheet if quarterly else ticker_obj.balance_sheet
+        cash_flow = ticker_obj.quarterly_cashflow if quarterly else ticker_obj.cashflow
 
         def _md():
             result = f"# Financial Statements: {ticker}\n\n"
 
             if income_stmt is not None and not income_stmt.empty:
-                result += "## Income Statement (Annual)\n\n"
+                result += f"## Income Statement ({frequency.title()})\n\n"
                 result += dataframe_to_markdown(income_stmt, max_rows=30)
                 result += "\n\n"
 
             if balance_sheet is not None and not balance_sheet.empty:
-                result += "## Balance Sheet (Annual)\n\n"
+                result += f"## Balance Sheet ({frequency.title()})\n\n"
                 result += dataframe_to_markdown(balance_sheet, max_rows=30)
                 result += "\n\n"
 
             if cash_flow is not None and not cash_flow.empty:
-                result += "## Cash Flow Statement (Annual)\n\n"
+                result += f"## Cash Flow Statement ({frequency.title()})\n\n"
                 result += dataframe_to_markdown(cash_flow, max_rows=30)
                 result += "\n\n"
 
-            result += "*Note: Use JSON format for quarterly statements or complete data export.*"
+            result += "*Up to 30 line items per statement.*"
 
             return truncate_response(
                 result, "Request specific statement types separately if needed."
@@ -1358,15 +1381,19 @@ def get_financial_statements(
                 "balanceSheet": balance_sheet,
                 "cashFlow": cash_flow,
             }
-            result = {"ticker": ticker}
+            result = {"ticker": ticker, "frequency": frequency}
             result.update({k: _statement_to_dict(v) for k, v in statements.items()})
             result["lineItemCounts"] = {
                 k: int(len(v))
                 for k, v in statements.items()
                 if v is not None and not v.empty
             }
+            # Six quarterly columns can exceed the limit with indentation.
+            payload = _json(result)
+            if len(payload) > CHARACTER_LIMIT:
+                payload = _json(result, indent=None)
             return truncate_json_response(
-                _json(result),
+                payload,
                 "Use markdown format for a summarized view.",
             )
 
@@ -2050,7 +2077,7 @@ def get_dividends_splits(
         ),
     ] = ResponseFormat.MARKDOWN,
 ) -> str:
-    """Full dividend payment history (with a trailing-period summary) and the stock-split history for one stock.
+    """Announced corporate actions and full dividend payment history (with a trailing-period summary) and the stock-split history for one stock.
 
     Use for dividend-income analysis, payment dates and amounts, dividend growth, or past split events. For the current/forward dividend yield use get_stock_quote; for price history use get_historical_prices.
 
@@ -2065,11 +2092,35 @@ def get_dividends_splits(
         has_div = dividends is not None and len(dividends) > 0
         has_splits = splits is not None and len(splits) > 0
 
-        if not has_div and not has_splits:
+        try:
+            frame = t.corporate_actions
+            actions = [
+                {
+                    "date": _date(d),
+                    "type": row["Type"],
+                    "amount": row["Amount"],
+                    "ratio": row["Ratio"],
+                    "description": row["Description"],
+                }
+                for d, row in frame.iterrows()
+            ]
+        except Exception as exc:
+            if not has_div and not has_splits:
+                raise
+            logging.warning("Announcements unavailable for %s: %s", ticker, exc)
+            actions = None
+
+        if not has_div and not has_splits and not actions:
             return f"No dividend or split history available for {ticker} (it may not pay dividends)."
 
         def _md():
             result = f"# Dividends & Splits: {ticker}\n\n"
+
+            if actions:
+                result += "## Announced actions (ex-date for dividends)\n\n"
+                result += dataframe_to_markdown(frame, max_rows=30) + "\n\n"
+            elif actions is None:
+                result += "Announcements unavailable.\n\n"
 
             if has_div:
                 latest = dividends.tail(12)
@@ -2104,6 +2155,7 @@ def get_dividends_splits(
         def _js():
             payload = {
                 "ticker": ticker,
+                "announcedActions": actions,
                 "dividends": [
                     {"date": d.strftime("%Y-%m-%d"), "amount": float(v)}
                     for d, v in dividends.items()
@@ -2513,7 +2565,7 @@ def get_earnings(
         ),
     ] = ResponseFormat.MARKDOWN,
 ) -> str:
-    """Next earnings date for one stock (with days until it, consensus EPS and revenue range) plus its earnings history: each past report's EPS estimate, reported EPS and surprise %. Also returns the next ex-dividend date.
+    """Annual and quarterly revenue, earnings and profit margins. Next earnings date with estimate status for one stock (with days until it, consensus EPS and revenue range) plus its earnings history: each past report's EPS estimate, reported EPS and surprise %. Also returns the next ex-dividend date.
 
     Use before opening or holding a position through earnings, to check the earnings track record (beats vs misses), or for "when does X report". For forward EPS/revenue estimates by period use get_analyst_estimates; for every company reporting in a date range use get_earnings_calendar; for full income statements use get_financial_statements. limit counts upcoming and past dates together, newest first.
 
@@ -2533,7 +2585,27 @@ def get_earnings(
         except Exception:
             dates = None
 
-        if not cal.get("Earnings Date") and (dates is None or dates.empty):
+        def periods(attribute):
+            try:
+                frame = getattr(t, attribute)
+                return [
+                    {
+                        "period": str(period),
+                        "fiscalQuarter": row.get("Fiscal Quarter"),
+                        "revenue": row.get("Revenue"),
+                        "earnings": row.get("Earnings"),
+                        "profitMargin": row.get("Profit Margin"),
+                    }
+                    for period, row in frame.to_dict("index").items()
+                ]
+            except Exception as exc:
+                logging.warning("%s unavailable for %s: %s", attribute, ticker, exc)
+                return None
+
+        annual = periods("earnings")
+        quarterly = periods("quarterly_earnings")
+        estimated = cal.get("Is Earnings Date Estimate")
+        if not annual and not quarterly and not cal.get("Earnings Date") and (dates is None or dates.empty):
             return f"No earnings data available for {ticker} (ETFs and indices do not report earnings)."
 
         today = pd.Timestamp.now().date()
@@ -2561,6 +2633,8 @@ def get_earnings(
                 result += f"- **Next earnings:** {_date(next_date)}"
                 if len(next_dates) > 1:
                     result += f" to {_date(next_dates[-1])} (window)"
+                if estimated is not None:
+                    result += " (estimated)" if estimated else " (confirmed)"
                 result += f" ({days_until} days away)\n"
             if cal.get("Earnings Average") is not None:
                 result += (
@@ -2584,11 +2658,18 @@ def get_earnings(
                         f"| {h['date']} | {_num(h['epsEstimate'])} | {_num(h['reportedEps'])} | "
                         f"{_num(h['surprisePercent'], '+.2f', '%')} |\n"
                     )
+            for label, rows in (("Annual", annual), ("Quarterly", quarterly)):
+                if rows:
+                    result += f"\n\n## {label} results (profit margin as a fraction)\n\n"
+                    result += dataframe_to_markdown(pd.DataFrame(rows).set_index("period"), max_rows=30)
             return truncate_response(result, "")
 
         def _js():
             payload = {
                 "ticker": ticker,
+                "isEarningsDateEstimate": estimated,
+                "annualEarnings": annual,
+                "quarterlyEarnings": quarterly,
                 "nextEarningsDate": _date(next_date) if next_date else None,
                 "nextEarningsWindow": [_date(d) for d in next_dates],
                 "daysUntilEarnings": days_until,
